@@ -1,0 +1,19 @@
+-----BEGIN PGP SIGNATURE-----
+Comment: This signature is for the .tar version of the archive
+Comment: git archive --format tar --prefix=linux-cip-4.19.246-cip75/ v4.19.246-cip75
+Comment: git version 2.40.1
+
+iQIzBAABCAAdFiEEXmKe5SMhlzV7hM9DMiR/u0CtH6YFAmUKgu0ACgkQMiR/u0Ct
+H6YP0A//QydHBdGepIxK+BAPETSFzbor/ypOXMXbiNFj4hl2LM+tDQ6+Zi6LaNne
+bVrzrKGc4Y2/GSZgVUEQ4OVQ7cQjTZI+ewB4df8UZ9YVm5fe9iQDkG4YuXorWK+d
+MVL0HMO3tRaLWzcsAZOdo1ZkJk+PE8Ihk9+i1bY09C73fTQSl5dnKn/HfHcVCzBg
+wZXCO0VvHjo261+FDCL1kruXLCY2T7REBEfxsoJrVB5QQvh84+cCRwPvtIXzRdQo
+LaFuma97aKCGhZ1bhVJp9BbtF2bIADowV3fIgVFJaeRhTdf62+FBWgje8FhY/MVr
+urY01xWLom4vdEu5RVSpDKi6MA++Va+C2g1OCqbvWbwfduWe8+G9FcMeihv5yMT1
+5WWhAF1K5TfCv5ED1y8guaEbw0C+KWqwMm/PMWAqJzQR25oXFG3bGxOpqaLVwW7H
+PMrRhdOLjNwOFYcJZ72B+yeP58gS6Hva/4tYd75ve1x2IeOZU31+LwoWYIqfj3Pk
+1mMwiyaTBsSheqMevz8wUqdUjnH1luRxsboHvesUhdgqTvV47UjxyXSj6wL7dpza
+CBmiPCulGev7xJWYOIqLHs3gLq4Ka4ZH6LrkVMfz/7wEgTV0DLj++SaJhw78J5iz
+BES+fj77yr3tgydU0nIyxvG8Wa3juSpDa3VS1s24bSlptd3xxGw=
+=hgv8
+-----END PGP SIGNATURE-----
