@@ -248,6 +248,9 @@ SYM_FUNC_START(finalise_el2)
 	cmp	w0, #BOOT_CPU_MODE_EL2
 	b.ne	1f
 
+	// disable VHE and stay in EL1 to allow Jailhouse to load
+	ret
+
 	// and still be at EL1
 	mrs	x0, CurrentEL
 	cmp	x0, #CurrentEL_EL1
