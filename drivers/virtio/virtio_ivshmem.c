@@ -533,7 +533,7 @@ static int vi_find_vqs(struct virtio_device *vdev, unsigned nvqs,
 					desired_vectors, PCI_IRQ_MSIX);
 	if (vectors != desired_vectors) {
 		vectors = pci_alloc_irq_vectors(vi_dev->pci_dev, 1, 2,
-						PCI_IRQ_LEGACY | PCI_IRQ_MSIX);
+						PCI_IRQ_INTX | PCI_IRQ_MSIX);
 		if (vectors < 0)
 			return vectors;
 	}
