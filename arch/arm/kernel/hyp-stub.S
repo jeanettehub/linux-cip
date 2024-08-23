@@ -6,7 +6,7 @@
 #include <linux/init.h>
 #include <linux/irqchip/arm-gic-v3.h>
 #include <linux/linkage.h>
-#include <asm-generic/export.h>
+#include <linux/export.h>
 #include <asm/assembler.h>
 #include <asm/virt.h>
 
@@ -240,4 +240,3 @@ __hyp_stub_irq:		W(b)	.
 __hyp_stub_fiq:		W(b)	.
 ENDPROC(__hyp_stub_vectors)
 EXPORT_SYMBOL_GPL(__hyp_stub_vectors)
-
