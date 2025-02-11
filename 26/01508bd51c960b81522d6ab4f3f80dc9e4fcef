@@ -1,0 +1,10 @@
+-----BEGIN PGP SIGNATURE-----
+Comment: This signature is for the .tar version of the archive
+Comment: git archive --format tar --prefix=linux-cip-4.19.325-cip117/ v4.19.325-cip117
+Comment: git version 2.39.5
+
+iHUEABYIAB0WIQQloDbBDbPIpvd5QMesptorJ0HjNQUCZ6qtLAAKCRCsptorJ0Hj
+NdhEAP9Xm0bE2erKDfid62VM8vYE8I7P2poxT6weX2RMMZKGWQD/eDSMKdWJPE3p
+fUWPMpnQMx/yCl0o2vdF/Wfv+DdupwQ=
+=Acbv
+-----END PGP SIGNATURE-----
