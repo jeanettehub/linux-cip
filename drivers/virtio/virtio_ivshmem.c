@@ -513,11 +513,9 @@ static void vi_del_vqs(struct virtio_device *vdev)
 	vi_dev->queues_irq_name = NULL;
 }
 
-static int vi_find_vqs(struct virtio_device *vdev, unsigned nvqs,
+static int vi_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
 		       struct virtqueue *vqs[],
-		       vq_callback_t *callbacks[],
-		       const char * const names[],
-		       const bool *ctx,
+		       struct virtqueue_info vqs_info[],
 		       struct irq_affinity *desc)
 {
 	struct virtio_ivshmem_device *vi_dev = to_virtio_ivshmem_device(vdev);
@@ -526,7 +524,7 @@ static int vi_find_vqs(struct virtio_device *vdev, unsigned nvqs,
 
 	desired_vectors = 1; /* one for config events */
 	for (i = 0; i < nvqs; i++)
-		if (callbacks[i])
+		if (vqs_info[i].callback)
 			desired_vectors++;
 
 	vectors = pci_alloc_irq_vectors(vi_dev->pci_dev, desired_vectors,
@@ -580,13 +578,14 @@ static int vi_find_vqs(struct virtio_device *vdev, unsigned nvqs,
 	}
 
 	for (i = 0; i < nvqs; ++i) {
-		if (!names[i]) {
+		if (!vqs_info[i].name) {
 			vqs[i] = NULL;
 			continue;
 		}
 
-		vqs[i] = vi_setup_vq(vdev, queue_idx++, callbacks[i], names[i],
-				     ctx ? ctx[i] : false, vq_vector);
+		vqs[i] = vi_setup_vq(vdev, queue_idx++,
+				     vqs_info[i].callback, vqs_info[i].name,
+				     vqs_info[i].ctx, vq_vector);
 		if (IS_ERR(vqs[i])) {
 			vi_del_vqs(vdev);
 			return PTR_ERR(vqs[i]);
