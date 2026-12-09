@@ -1604,8 +1604,17 @@ static void setup_local_APIC(void)
 	 */
 	value = apic_read(APIC_LVT0) & APIC_LVT_MASKED;
 	if (!cpu && (pic_mode || !value || ioapic_is_disabled)) {
+#ifdef CONFIG_JAILHOUSE_GUEST
+		pr_info("Jailhouse: CPU#%d would enable unmasked ExtINT "
+			"(pic_mode=%d, LVT0 initially masked=%d, "
+			"ioapic_is_disabled=%d); programming masked ExtINT "
+			"because Jailhouse does not allow unmasked ExtINT\n",
+			cpu, pic_mode, !!value, ioapic_is_disabled);
+		value = APIC_DM_EXTINT | APIC_LVT_MASKED;
+#else
 		value = APIC_DM_EXTINT;
 		apic_pr_verbose("Enabled ExtINT on CPU#%d\n", cpu);
+#endif
 	} else {
 		value = APIC_DM_EXTINT | APIC_LVT_MASKED;
 		apic_pr_verbose("Masked ExtINT on CPU#%d\n", cpu);
