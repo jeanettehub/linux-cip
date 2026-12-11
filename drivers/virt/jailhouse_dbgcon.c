@@ -14,6 +14,7 @@
 #include <linux/serial_core.h>
 #ifdef CONFIG_X86
 #include <asm/alternative.h>
+#include <asm/cpufeature.h>
 #endif
 #ifdef CONFIG_ARM
 #include <asm/opcodes-virt.h>
@@ -65,10 +66,58 @@ static void jailhouse_dbgcon_write(struct console *con, const char *s,
 	}
 }
 
+#ifdef CONFIG_X86
+/*
+ * Earlycon can write before alternatives have patched the instruction.
+ * Select the hypercall instruction once during earlycon setup.
+ */
+static void jailhouse_dbgcon_early_write_vmcall(struct console *con,
+						const char *s,
+						unsigned int count)
+{
+	while (count > 0) {
+		int result;
+
+		asm volatile(
+			".byte 0x0f,0x01,0xc1"
+			: "=a" (result)
+			: "a" (JAILHOUSE_HC_DEBUG_CONSOLE_PUTC), "D" (*s)
+			: "memory");
+		count--;
+		s++;
+	}
+}
+
+static void jailhouse_dbgcon_early_write_vmmcall(struct console *con,
+						const char *s,
+						unsigned int count)
+{
+	while (count > 0) {
+		int result;
+
+		asm volatile(
+			".byte 0x0f,0x01,0xd9"
+			: "=a" (result)
+			: "a" (JAILHOUSE_HC_DEBUG_CONSOLE_PUTC), "D" (*s)
+			: "memory");
+		count--;
+		s++;
+	}
+}
+#endif
+
 static int __init early_jailhouse_dbgcon_setup(struct earlycon_device *device,
 					       const char *options)
 {
+#ifdef CONFIG_X86
+	if (boot_cpu_has(X86_FEATURE_VMMCALL))
+		device->con->write = jailhouse_dbgcon_early_write_vmmcall;
+	else
+		device->con->write = jailhouse_dbgcon_early_write_vmcall;
+#else
 	device->con->write = jailhouse_dbgcon_write;
+#endif
+
 	return 0;
 }
 
