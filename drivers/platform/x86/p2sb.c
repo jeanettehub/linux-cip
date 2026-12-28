@@ -16,6 +16,8 @@
 #include <asm/cpu_device_id.h>
 #include <asm/intel-family.h>
 
+#include <asm/jailhouse_para.h>
+
 #define P2SBC			0xe0
 #define P2SBC_HIDE		BIT(8)
 
@@ -138,6 +140,10 @@ static int p2sb_cache_resources(void)
 	struct pci_bus *bus;
 	u16 class;
 	int ret = 0;
+
+	/* Jailhouse inmate does not expose a hidden Intel P2SB device */
+	if (jailhouse_paravirt())
+		return -ENODEV;
 
 	/* Get devfn for P2SB device itself */
 	p2sb_get_devfn(&devfn_p2sb);
