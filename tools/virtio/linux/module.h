@@ -5,3 +5,6 @@
 	static __attribute__((unused)) const char *__MODULE_LICENSE_name = \
 		__MODULE_LICENSE_value
 
+#ifndef MODULE_DESCRIPTION
+#define MODULE_DESCRIPTION(desc)
+#endif

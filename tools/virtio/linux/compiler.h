@@ -10,4 +10,10 @@
 #define READ_ONCE(var) (*((volatile typeof(var) *)(&(var))))
 
 #define __aligned(x) __attribute((__aligned__(x)))
+
+/* No-op stub for userspace build */
+#ifndef data_race
+#define data_race(expr) (expr)
+#endif
+
 #endif
