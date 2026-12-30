@@ -171,4 +171,11 @@ config UIO_IVSHMEM
 	help
 	  Userspace I/O driver for the inter-VM shared memory PCI device
 	  as provided by QEMU and the Jailhouse hypervisor.
+
+config UIO_IVSHMEM_BACKEND
+	tristate "Inter-VM Shared Memory Backend driver"
+	depends on PCI
+	help
+	  Userspace I/O driver for the inter-VM shared memory backend PCI device
+	  as provided by QEMU and the Jailhouse hypervisor.
 endif
