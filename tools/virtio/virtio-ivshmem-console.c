@@ -117,7 +117,7 @@ static int process_rx_queue(void)
 	struct vring_desc *desc;
 	int idx, used_idx, ret;
 
-	if (next_idx[0] == vring[0].avail->idx)
+	if (next_idx[0] == __atomic_load_n(&vring[0].avail->idx, __ATOMIC_ACQUIRE))
 		return 0;
 
 	idx = vring[0].avail->ring[next_idx[0] % vring[0].num];
@@ -142,19 +142,22 @@ static int process_rx_queue(void)
 	return 1;
 }
 
-#define TX_FLUSH_MS 1
+#define TX_FLUSH_US	1000
+#define TX_BUSY_POLL_US	50
+#define TX_BATCH_SIZE	64
+#define IO_CHECK_US	250
 
 static unsigned char tx_buf[16384];
 static size_t tx_len;
 static int64_t tx_deadline;
 
-static int64_t monotonic_ms(void)
+static int64_t monotonic_us(void)
 {
 	struct timespec ts;
 
 	if (clock_gettime(CLOCK_MONOTONIC, &ts))
 		error(1, errno, "clock_gettime failed");
-	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+	return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
 }
 
 static void flush_tx(void)
@@ -193,7 +196,7 @@ static int process_tx_queue(void)
 	struct vring_desc *desc;
 	int idx, used_idx;
 
-	if (next_idx[1] == vring[1].avail->idx)
+	if (next_idx[1] == __atomic_load_n(&vring[1].avail->idx, __ATOMIC_ACQUIRE))
 		return 0;
 
 	idx = vring[1].avail->ring[next_idx[1] % vring[1].num];
@@ -204,7 +207,7 @@ static int process_tx_queue(void)
 	remaining = desc->len;
 	while (remaining) {
 		if (!tx_len)
-			tx_deadline = monotonic_ms() + TX_FLUSH_MS;
+			tx_deadline = monotonic_us() + TX_FLUSH_US;
 		chunk = sizeof(tx_buf) - tx_len;
 		if (chunk > remaining)
 			chunk = remaining;
@@ -320,6 +323,76 @@ static int process_write_transaction(void)
 	return 1;
 }
 
+static int process_tx_batch(void)
+{
+	int count = 0;
+
+	while (count < TX_BATCH_SIZE && process_tx_queue())
+		count++;
+	return count;
+}
+
+static void run_console(volatile uint32_t *peer_state)
+{
+	struct pollfd fds[2] = {
+		{ .fd = STDIN_FILENO, .events = POLLIN },
+		{ .fd = uio_fd, .events = POLLIN },
+	};
+	int64_t now, busy_until = 0, check_at = 0;
+	int event, ready, sent, timeout, ret;
+
+	while (*peer_state == VIRTIO_STATE_READY) {
+		event = process_write_transaction();
+		ready = vc->device_status == 0xf;
+		sent = ready ? process_tx_batch() : 0;
+		now = monotonic_us();
+		if (sent)
+			busy_until = now + TX_BUSY_POLL_US;
+
+		if (tx_len && now >= tx_deadline) {
+			flush_tx();
+			now = monotonic_us();
+		}
+
+		/* Check stdin and rearm UIO periodically even under continuous TX. */
+		if (event || sent || now < busy_until) {
+			if (now < check_at) {
+#if defined(__x86_64__) || defined(__i386__)
+				if (!sent)
+					__builtin_ia32_pause();
+#endif
+				continue;
+			}
+			timeout = 0;
+		} else {
+			/* Sleep indefinitely only when there is no pending output. */
+			timeout = tx_len ? (tx_deadline - now + 999) / 1000 : -1;
+		}
+
+		/* Do not wake on input until the guest has an RX buffer. */
+		fds[0].fd = ready && next_idx[0] !=
+			__atomic_load_n(&vring[0].avail->idx, __ATOMIC_ACQUIRE)
+			? STDIN_FILENO : -1;
+		check_at = now + IO_CHECK_US;
+		ret = poll(fds, 2, timeout);
+		if (ret < 0 && errno == EINTR)
+			continue;
+		if (ret < 0)
+			error(1, errno, "poll failed");
+		if (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))
+			error(1, EIO, "UIO unavailable");
+		if (fds[1].revents & POLLIN)
+			wait_for_interrupt(regs);
+		if (*peer_state != VIRTIO_STATE_READY)
+			break;
+		if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))
+			error(1, EIO, "stdin unavailable");
+		if ((fds[0].revents & POLLIN) && vc->device_status == 0xf)
+			process_rx_queue();
+	}
+	flush_tx();
+}
+
 static void restore_stdin(void)
 {
 	tcsetattr(STDIN_FILENO, TCSAFLUSH, &orig_termios);
@@ -330,8 +403,7 @@ int main(int argc, char *argv[])
 	int pagesize = getpagesize();
 	unsigned long long shmem_sz;
 	volatile uint32_t *state;
-	struct pollfd pollfd[2];
-	int event, size_fd, ret;
+	int size_fd, ret;
 	struct termios termios;
 	struct winsize winsize;
 	char sysfs_path[64];
@@ -342,9 +414,6 @@ int main(int argc, char *argv[])
 		fprintf(stderr, "usage: %s UIO-DEVICE\n", argv[0]);
 		return 1;
 	}
-
-	pollfd[0].fd = STDIN_FILENO;
-	pollfd[0].events = POLLIN;
 
 	ret = fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK);
 	if (ret)
@@ -380,26 +449,26 @@ int main(int argc, char *argv[])
 		error(1, errno, "cannot open %s", uio_path);
 	free(uio_path);
 
-	pollfd[1].fd = uio_fd;
-	pollfd[1].events = POLLIN;
-
 	regs = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, uio_fd, 0);
-	if (!regs)
+	if (regs == MAP_FAILED)
 		error(1, errno, "mmap of registers failed");
 	state = mmap(NULL, 4096, PROT_READ, MAP_SHARED, uio_fd, pagesize);
-	if (!state)
+	if (state == MAP_FAILED)
 		error(1, errno, "mmap of state table failed");
 
 	size_fd = open(sysfs_path, O_RDONLY);
 	if (size_fd < 0)
 		error(1, errno, "cannot open %s", sysfs_path);
-	if (read(size_fd, size_str, sizeof(size_str)) < 0)
-		error(1, errno, "read from %s failed", sysfs_path);
-	shmem_sz = strtoll(size_str, NULL, 16);
+	ret = read(size_fd, size_str, sizeof(size_str) - 1);
+	if (ret <= 0)
+		error(1, ret < 0 ? errno : EIO, "read from %s failed", sysfs_path);
+	close(size_fd);
+	size_str[ret] = '\0';
+	shmem_sz = strtoull(size_str, NULL, 16);
 
 	shmem = mmap(NULL, shmem_sz, PROT_READ | PROT_WRITE, MAP_SHARED,
 		     uio_fd, 2 * pagesize);
-	if (!shmem)
+	if (shmem == MAP_FAILED)
 		error(1, errno, "mmap of shared memory failed");
 
 	peer_id = !mmio_read32(&regs->id);
@@ -436,28 +505,6 @@ int main(int argc, char *argv[])
 
 		printf("Starting virtio device\n");
 
-		while (state[peer_id] == VIRTIO_STATE_READY) {
-			event = process_write_transaction();
-
-			if (vc->device_status == 0xf) {
-				event |= process_rx_queue();
-				event |= process_tx_queue();
-			}
-
-			/* Bound latency even if the guest never stops sending. */
-			if (tx_len && monotonic_ms() >= tx_deadline)
-				flush_tx();
-
-			if (!event) {
-				ret = poll(pollfd, 2, tx_len ? TX_FLUSH_MS : -1);
-				if (ret < 0 && errno == EINTR)
-					continue;
-				if (ret < 0)
-					error(1, errno, "poll failed");
-				if (pollfd[1].revents & POLLIN)
-					wait_for_interrupt(regs);
-			}
-		}
-		flush_tx();
+		run_console(&state[peer_id]);
 	}
 }
