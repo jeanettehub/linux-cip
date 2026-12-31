@@ -284,7 +284,7 @@ int main(int argc, char *argv[])
 	struct winsize winsize;
 	char sysfs_path[64];
 	char size_str[64];
-	char *uio_devname;
+	char *uio_path, *uio_devname;
 
 	if (argc < 2) {
 		fprintf(stderr, "usage: %s UIO-DEVICE\n", argv[0]);
@@ -313,9 +313,20 @@ int main(int argc, char *argv[])
 	if (ret)
 		error(1, errno, "TIOCGWINSZ failed");
 
-	uio_fd = open(argv[1], O_RDWR);
+	uio_path = realpath(argv[1], NULL);
+	if (!uio_path)
+		error(1, errno, "cannot resolve %s", argv[1]);
+
+	uio_devname = strrchr(uio_path, '/') + 1;
+	ret = snprintf(sysfs_path, sizeof(sysfs_path),
+		       "/sys/class/uio/%s/maps/map2/size", uio_devname);
+	if (ret < 0 || (size_t)ret >= sizeof(sysfs_path))
+		error(1, 0, "invalid sysfs path for %s", uio_path);
+
+	uio_fd = open(uio_path, O_RDWR);
 	if (uio_fd < 0)
-		error(1, errno, "cannot open %s", argv[1]);
+		error(1, errno, "cannot open %s", uio_path);
+	free(uio_path);
 
 	pollfd[1].fd = uio_fd;
 	pollfd[1].events = POLLIN;
@@ -327,10 +338,6 @@ int main(int argc, char *argv[])
 	if (!state)
 		error(1, errno, "mmap of state table failed");
 
-	uio_devname = strstr(argv[1], "/uio");
-	snprintf(sysfs_path, sizeof(sysfs_path),
-		 "/sys/class/uio%s/maps/map2/size",
-		 uio_devname);
 	size_fd = open(sysfs_path, O_RDONLY);
 	if (size_fd < 0)
 		error(1, errno, "cannot open %s", sysfs_path);
