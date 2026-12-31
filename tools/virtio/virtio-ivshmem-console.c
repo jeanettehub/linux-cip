@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -141,9 +142,54 @@ static int process_rx_queue(void)
 	return 1;
 }
 
+#define TX_FLUSH_MS 1
+
+static unsigned char tx_buf[16384];
+static size_t tx_len;
+static int64_t tx_deadline;
+
+static int64_t monotonic_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts))
+		error(1, errno, "clock_gettime failed");
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void flush_tx(void)
+{
+	struct pollfd out = { .fd = STDOUT_FILENO, .events = POLLOUT };
+	size_t off = 0;
+	ssize_t n;
+
+	while (off < tx_len) {
+		n = write(STDOUT_FILENO, tx_buf + off, tx_len - off);
+		if (n > 0) {
+			off += n;
+			continue;
+		}
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+			if (poll(&out, 1, -1) < 0) {
+				if (errno == EINTR)
+					continue;
+				error(1, errno, "stdout poll failed");
+			}
+			if (out.revents & (POLLERR | POLLHUP | POLLNVAL))
+				error(1, EIO, "stdout unavailable");
+			continue;
+		}
+		error(1, n < 0 ? errno : EIO, "stdout write failed");
+	}
+	tx_len = 0;
+}
+
 static int process_tx_queue(void)
 {
-	ssize_t written, remaining, res;
+	const unsigned char *src;
+	size_t remaining, chunk;
 	struct vring_desc *desc;
 	int idx, used_idx;
 
@@ -153,15 +199,21 @@ static int process_tx_queue(void)
 	idx = vring[1].avail->ring[next_idx[1] % vring[1].num];
 	desc = &vring[1].desc[idx];
 
-	written = 0;
+	/* Copy the payload before returning the descriptor to the guest. */
+	src = shmem + desc->addr;
 	remaining = desc->len;
-	while (remaining > written) {
-		res = write(STDOUT_FILENO, shmem + desc->addr + written,
-			    remaining);
-		if (res > 0) {
-			written += res;
-			remaining -= res;
-		}
+	while (remaining) {
+		if (!tx_len)
+			tx_deadline = monotonic_ms() + TX_FLUSH_MS;
+		chunk = sizeof(tx_buf) - tx_len;
+		if (chunk > remaining)
+			chunk = remaining;
+		memcpy(tx_buf + tx_len, src, chunk);
+		tx_len += chunk;
+		src += chunk;
+		remaining -= chunk;
+		if (tx_len == sizeof(tx_buf))
+			flush_tx();
 	}
 
 	used_idx = vring[1].used->idx % vring[1].num;
@@ -392,13 +444,20 @@ int main(int argc, char *argv[])
 				event |= process_tx_queue();
 			}
 
+			/* Bound latency even if the guest never stops sending. */
+			if (tx_len && monotonic_ms() >= tx_deadline)
+				flush_tx();
+
 			if (!event) {
-				ret = poll(pollfd, 2, -1);
+				ret = poll(pollfd, 2, tx_len ? TX_FLUSH_MS : -1);
+				if (ret < 0 && errno == EINTR)
+					continue;
 				if (ret < 0)
 					error(1, errno, "poll failed");
 				if (pollfd[1].revents & POLLIN)
 					wait_for_interrupt(regs);
 			}
 		}
+		flush_tx();
 	}
 }
